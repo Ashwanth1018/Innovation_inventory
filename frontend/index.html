@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f6f3">
+  <meta name="description" content="Computer components and carefully selected spare parts from Innovation Inventory.">
+  <title>Innovation Inventory — Computer Parts</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#catalog">Skip to inventory</a>
+
+  <header class="site-header">
+    <div class="topbar page-shell">
+      <a class="wordmark" href="#" aria-label="Innovation Inventory home">
+        <span class="wordmark-mark" aria-hidden="true">II</span>
+        <span>INNOVATION<br>INVENTORY</span>
+      </a>
+
+      <label class="search-box" for="search-input">
+        <span class="search-icon" aria-hidden="true"></span>
+        <span class="visually-hidden">Search inventory</span>
+        <input id="search-input" name="q" type="search" placeholder="Search parts, brands, SKUs" autocomplete="off">
+        <kbd>⌘ K</kbd>
+      </label>
+
+      <div class="header-actions">
+        <button class="currency-toggle" id="currency-toggle" type="button" aria-label="Switch currency. Current currency: INR">
+          <span id="currency-label">INR <b>₹</b></span>
+          <span class="toggle-arrows" aria-hidden="true">↔</span>
+        </button>
+        <button class="manifest-trigger" id="manifest-trigger" type="button" aria-controls="order-drawer" aria-expanded="false">
+          <span class="manifest-icon" aria-hidden="true">＋</span>
+          <span>Order Manifest</span>
+          <span class="cart-count" id="cart-count" aria-label="0 items">0</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="filterbar">
+      <div class="page-shell filterbar-inner">
+        <nav class="category-nav" id="category-nav" aria-label="Filter by category">
+          <button class="category-pill is-active" type="button" data-category="">All</button>
+          <button class="category-pill" type="button" data-category="Processors">Processors</button>
+          <button class="category-pill" type="button" data-category="Memory">Memory</button>
+          <button class="category-pill" type="button" data-category="Storage">Storage</button>
+          <button class="category-pill" type="button" data-category="Motherboards">Motherboards</button>
+          <button class="category-pill" type="button" data-category="Power">Power</button>
+          <button class="category-pill" type="button" data-category="Cooling">Cooling</button>
+          <button class="category-pill" type="button" data-category="Laptop Spares">Laptop Spares</button>
+        </nav>
+        <div class="filter-controls">
+          <label class="brand-filter" for="brand-select">
+            <span>Brand</span>
+            <select id="brand-select" name="brand">
+              <option value="">All brands</option>
+            </select>
+          </label>
+          <label class="stock-filter" for="in-stock-only">
+            <input id="in-stock-only" type="checkbox">
+            <span class="checkbox-mark" aria-hidden="true"></span>
+            <span>In Stock Only</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="catalog" class="page-shell">
+    <section class="intro-row" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">Parts for the<br><em>next build.</em></h1>
+      </div>
+      <p class="intro-note">A considered inventory of essential components.<br>Specified clearly. Ready when you are.</p>
+    </section>
+
+    <section class="inventory-section" aria-labelledby="inventory-heading">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">01 — INVENTORY</p>
+          <h2 id="inventory-heading">Available components <span id="result-count">(—)</span></h2>
+        </div>
+        <p class="sort-note">SELECTED PARTS <span aria-hidden="true">↘</span></p>
+      </div>
+
+      <div class="status-banner" id="catalog-message" role="status" aria-live="polite" hidden></div>
+      <div class="product-grid" id="product-grid" aria-live="polite" aria-busy="true"></div>
+      <div class="empty-state" id="empty-state" hidden>
+        <span class="empty-mark" aria-hidden="true">∅</span>
+        <h3>No matching components</h3>
+        <p>Try another search or clear a filter to see more of the inventory.</p>
+        <button class="text-button" id="clear-filters" type="button">Clear all filters <span aria-hidden="true">↗</span></button>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <a class="footer-wordmark" href="#">INNOVATION INVENTORY</a>
+      <p>BUILT WITH CLARITY <span aria-hidden="true">·</span> MADE FOR WHAT’S NEXT</p>
+      <a href="#catalog">BACK TO TOP ↑</a>
+    </footer>
+  </main>
+
+  <aside class="quick-review-popover" id="quick-review-popover" aria-hidden="true">
+    <p class="quick-review-label" id="quick-review-label"></p>
+    <div class="quick-review-specs" id="quick-review-specs"></div>
+    <p class="quick-review-compatibility" id="quick-review-compatibility"></p>
+    <p class="quick-review-warranty" id="quick-review-warranty"></p>
+  </aside>
+
+  <dialog class="datasheet-dialog" id="datasheet-dialog" aria-labelledby="datasheet-title">
+    <div class="dialog-shell">
+      <div class="dialog-topline">
+        <span class="eyebrow">COMPONENT DATASHEET</span>
+        <button class="icon-button dialog-close" id="datasheet-close" type="button" aria-label="Close datasheet">×</button>
+      </div>
+      <div class="datasheet-content" id="datasheet-content">
+        <div class="dialog-loading" role="status">Loading component data…</div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="drawer-scrim" id="drawer-scrim" hidden></div>
+  <aside class="order-drawer" id="order-drawer" aria-labelledby="drawer-title" aria-hidden="true">
+    <div class="drawer-header">
+      <div>
+        <p class="eyebrow">YOUR SELECTION / <span id="drawer-item-count">00</span></p>
+        <h2 id="drawer-title">Order manifest</h2>
+      </div>
+      <button class="icon-button drawer-close" id="drawer-close" type="button" aria-label="Close order manifest">×</button>
+    </div>
+
+    <div class="drawer-body" id="drawer-body">
+      <div class="cart-items" id="cart-items"></div>
+      <div class="cart-empty" id="cart-empty">
+        <span aria-hidden="true">＋</span>
+        <h3>Your manifest is empty</h3>
+        <p>Add a component to start your order.</p>
+      </div>
+
+      <section class="checkout-panel" id="checkout-panel" aria-labelledby="checkout-title">
+        <div class="totals-block" id="cart-totals"></div>
+        <form class="checkout-form" id="checkout-form">
+          <div class="form-heading">
+            <p class="eyebrow">02 — CHECKOUT</p>
+            <h3 id="checkout-title">Delivery details</h3>
+          </div>
+          <label for="customer-name">Full name</label>
+          <input id="customer-name" name="customerName" type="text" autocomplete="name" required>
+
+          <label for="customer-email">Email address</label>
+          <input id="customer-email" name="customerEmail" type="email" autocomplete="email" required>
+
+          <label for="shipping-address">Shipping address</label>
+          <textarea id="shipping-address" name="shippingAddress" rows="3" autocomplete="street-address" required></textarea>
+
+          <label for="payment-method">Payment method</label>
+          <select id="payment-method" name="paymentMethod" required>
+            <option value="UPI">UPI</option>
+            <option value="CARD">Card</option>
+            <option value="NETBANKING">Net banking</option>
+            <option value="COD">Cash on delivery</option>
+          </select>
+
+          <div class="checkout-error" id="checkout-error" role="alert" hidden></div>
+          <button class="button button-dark checkout-submit" id="checkout-submit" type="submit">
+            <span>Place order</span><span aria-hidden="true">↗</span>
+          </button>
+          <p class="form-footnote">Stock is confirmed when your order is placed.</p>
+        </form>
+      </section>
+
+      <section class="receipt-panel" id="receipt-panel" aria-labelledby="receipt-title" hidden>
+        <div class="receipt-success"><span aria-hidden="true">✓</span> ORDER CONFIRMED</div>
+        <p class="eyebrow">03 — ORDER RECEIPT</p>
+        <h3 id="receipt-title">Your parts are<br><em>in motion.</em></h3>
+        <div class="receipt-code-row">
+          <div><span class="receipt-label">ORDER ID</span><strong id="receipt-order-code"></strong></div>
+          <button class="copy-button" id="copy-order-id" type="button">Copy ID</button>
+        </div>
+        <div class="receipt-items" id="receipt-items"></div>
+        <div class="receipt-totals" id="receipt-totals"></div>
+        <div class="receipt-actions">
+          <button class="button button-dark" id="print-receipt" type="button"><span>Print receipt</span><span aria-hidden="true">↗</span></button>
+          <button class="text-button" id="new-order" type="button">Continue browsing <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <section class="print-receipt" id="print-receipt-area" aria-label="Printable order receipt"></section>
+</body>
+</html>

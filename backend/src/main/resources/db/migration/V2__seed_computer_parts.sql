@@ -1,0 +1,27 @@
+INSERT INTO products
+    (sku, name, category, brand, price_inr, price_usd, stock_qty, warranty_months, specs_json, compatibility_note)
+VALUES
+    ('CPU-AMD-7800X3D', 'Ryzen 7 7800X3D Desktop Processor', 'Processors', 'AMD', 38990.00, 449.00, 14, 36,
+     '{"socket":"AM5","cores":8,"threads":16,"boostClockGHz":5.0,"cacheMB":104}', 'Requires an AM5 motherboard and a discrete graphics card.'),
+    ('CPU-INT-I5-14600K', 'Core i5-14600K Desktop Processor', 'Processors', 'Intel', 28990.00, 319.00, 9, 36,
+     '{"socket":"LGA1700","cores":14,"threads":20,"boostClockGHz":5.3,"integratedGraphics":true}', 'Compatible with Intel 600- and 700-series LGA1700 boards; BIOS update may be required.'),
+    ('RAM-CRU-32G5600', 'Crucial Pro 32GB DDR5-5600 Kit', 'Memory', 'Crucial', 8490.00, 99.00, 24, 120,
+     '{"capacityGB":32,"configuration":"2x16GB","type":"DDR5","speedMTs":5600,"formFactor":"UDIMM"}', 'For desktop DDR5 motherboards; verify the board memory QVL for rated speed.'),
+    ('RAM-COR-64G6000', 'Vengeance 64GB DDR5-6000 Kit', 'Memory', 'Corsair', 16990.00, 189.00, 0, 120,
+     '{"capacityGB":64,"configuration":"2x32GB","type":"DDR5","speedMTs":6000,"formFactor":"UDIMM"}', 'For desktop DDR5 motherboards; verify CPU memory support for rated speed.'),
+    ('SSD-SAM-990P2T', '990 PRO 2TB NVMe SSD', 'Storage', 'Samsung', 17990.00, 199.00, 18, 60,
+     '{"capacityTB":2,"interface":"PCIe 4.0 x4","formFactor":"M.2 2280","sequentialReadMBps":7450,"sequentialWriteMBps":6900}', 'Fits M.2 2280 slots; motherboard heatsink recommended.'),
+    ('SSD-WD-BLUE1T', 'WD Blue SN580 1TB NVMe SSD', 'Storage', 'Western Digital', 6290.00, 69.00, 31, 60,
+     '{"capacityTB":1,"interface":"PCIe 4.0 x4","formFactor":"M.2 2280","sequentialReadMBps":4150,"sequentialWriteMBps":4150}', 'Backward-compatible with PCIe 3.0 M.2 slots.'),
+    ('MB-ASUS-B650E', 'ROG Strix B650E-F Gaming WiFi Motherboard', 'Motherboards', 'ASUS', 27990.00, 309.00, 7, 36,
+     '{"socket":"AM5","chipset":"B650E","formFactor":"ATX","memoryType":"DDR5","wireless":"Wi-Fi 6E"}', 'Supports AMD Ryzen 7000, 8000G and 9000 series with suitable BIOS.'),
+    ('MB-MSI-B760M', 'PRO B760M-A WiFi DDR5 Motherboard', 'Motherboards', 'MSI', 15990.00, 179.00, 11, 36,
+     '{"socket":"LGA1700","chipset":"B760","formFactor":"Micro-ATX","memoryType":"DDR5","wireless":"Wi-Fi 6E"}', 'Supports 12th, 13th and 14th generation Intel Core processors.'),
+    ('PSU-COR-SF850', 'SF850 850W SFX Fully Modular Power Supply', 'Power', 'Corsair', 18990.00, 209.00, 6, 84,
+     '{"wattage":850,"efficiency":"80 PLUS Platinum","formFactor":"SFX","modular":true}', 'Check GPU power connector requirements and case SFX-L clearance.'),
+    ('FAN-NOC-A12X25', 'NF-A12x25 PWM 120mm Premium Fan', 'Cooling', 'Noctua', 2790.00, 32.00, 28, 72,
+     '{"sizeMM":120,"speedRPM":2000,"airflowCFM":60.1,"noiseDBA":22.6,"connector":"4-pin PWM"}', 'Standard 120mm mounting; check radiator and case clearance.'),
+    ('COOL-THR-PA120', 'Peerless Assassin 120 SE CPU Air Cooler', 'Cooling', 'Thermalright', 4490.00, 49.00, 13, 36,
+     '{"type":"dual-tower air cooler","fans":2,"fanSizeMM":120,"heightMM":155,"sockets":["AM4","AM5","LGA1700"]}', 'Confirm 155mm CPU cooler clearance and RAM height in the case.'),
+    ('BAT-FW-61WH', 'Framework Laptop 13 61Wh Replacement Battery', 'Laptop Spares', 'Framework', 11990.00, 129.00, 5, 12,
+     '{"capacityWh":61,"chemistry":"lithium-ion","voltageV":15.4,"compatibleModel":"Framework Laptop 13"}', 'For Framework Laptop 13 only; disconnect the charger before replacement.');
