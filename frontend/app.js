@@ -1,7 +1,18 @@
 "use strict";
 
-const API_BASE = "http://localhost:8080/api";
+const API_BASE = (() => {
+  const configured = document.querySelector('meta[name="api-base-url"]')?.content.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+
+  const { hostname, origin, protocol } = window.location;
+  if (hostname === "localhost" || hostname === "127.0.0.1") {
+    return `${protocol}//${hostname}:8080/api`;
+  }
+  return `${origin}/api`;
+})();
 const CART_STORAGE_KEY = "innovation_inventory_cart";
+const COMPARE_STORAGE_KEY = "innovation_inventory_compare";
+const DEMO_ORDERS_STORAGE_KEY = "innovation_inventory_demo_orders";
 const CATEGORIES = [
   "Processors",
   "Memory",
@@ -75,6 +86,8 @@ const elements = {
   checkoutError: document.querySelector("#checkout-error"),
   checkoutSubmit: document.querySelector("#checkout-submit"),
   receiptPanel: document.querySelector("#receipt-panel"),
+  receiptSuccess: document.querySelector("#receipt-success"),
+  receiptTitle: document.querySelector("#receipt-title"),
   receiptOrderCode: document.querySelector("#receipt-order-code"),
   receiptItems: document.querySelector("#receipt-items"),
   receiptTotals: document.querySelector("#receipt-totals"),
@@ -82,7 +95,26 @@ const elements = {
   printReceipt: document.querySelector("#print-receipt"),
   printReceiptArea: document.querySelector("#print-receipt-area"),
   newOrder: document.querySelector("#new-order"),
-  clearFilters: document.querySelector("#clear-filters")
+  clearFilters: document.querySelector("#clear-filters"),
+  compareTray: document.querySelector("#compare-tray"),
+  compareCount: document.querySelector("#compare-count"),
+  compareOpen: document.querySelector("#compare-open"),
+  compareClear: document.querySelector("#compare-clear"),
+  compareDialog: document.querySelector("#compare-dialog"),
+  compareClose: document.querySelector("#compare-close"),
+  compareContent: document.querySelector("#compare-content"),
+  bomExport: document.querySelector("#bom-export"),
+  bomImport: document.querySelector("#bom-import"),
+  bomMessage: document.querySelector("#bom-message"),
+  deliveryPincode: document.querySelector("#delivery-pincode"),
+  pincodeCheck: document.querySelector("#pincode-check"),
+  pincodeResult: document.querySelector("#pincode-result"),
+  trackerForm: document.querySelector("#tracker-form"),
+  trackerOrderId: document.querySelector("#tracker-order-id"),
+  trackerResult: document.querySelector("#tracker-result"),
+  receiptInvoice: document.querySelector("#receipt-invoice"),
+  receiptTracker: document.querySelector("#receipt-tracker"),
+  cancelOrderTemplate: document.querySelector("#cancel-order-template")
 };
 
 const state = {
@@ -94,6 +126,8 @@ const state = {
   allProducts: [],
   visibleProducts: [],
   cart: loadCart(),
+  compareSkus: loadCompare(),
+  pincodeAvailability: null,
   activeReceipt: null,
   searchTimer: null,
   requestNumber: 0
@@ -144,6 +178,18 @@ function loadCart() {
     window.addEventListener("DOMContentLoaded", () => {
       showCatalogMessage("Your saved manifest could not be read and has been cleared.");
     }, { once: true });
+    return [];
+  }
+}
+
+function loadCompare() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COMPARE_STORAGE_KEY) || "[]");
+    return Array.isArray(saved)
+      ? [...new Set(saved.filter((sku) => typeof sku === "string"))].slice(0, 3)
+      : [];
+  } catch (error) {
+    console.error("Could not restore the comparison selection.", error);
     return [];
   }
 }
@@ -206,9 +252,13 @@ function fromCents(value) {
 
 function calculateTotals(items, currency = state.currency) {
   const priceKey = currency === "INR" ? "priceInr" : "priceUsd";
-  const subtotalCents = items.reduce((total, item) => {
+  const grossSubtotalCents = items.reduce((total, item) => {
     return total + toCents(item[priceKey]) * item.quantity;
   }, 0);
+  const discountCents = items.reduce((total, item) => {
+    return total + percentageCents(toCents(item[priceKey]) * item.quantity, bulkDiscountPercent(item.quantity));
+  }, 0);
+  const subtotalCents = grossSubtotalCents - discountCents;
   const gstCents = Math.floor((subtotalCents * 18 + 50) / 100);
   const freeShippingThreshold = currency === "INR" ? 500000 : 6000;
   const shippingCents = subtotalCents >= freeShippingThreshold
@@ -217,10 +267,20 @@ function calculateTotals(items, currency = state.currency) {
 
   return {
     subtotal: fromCents(subtotalCents),
+    grossSubtotal: fromCents(grossSubtotalCents),
+    discountAmount: fromCents(discountCents),
     gstAmount: fromCents(gstCents),
     shippingFee: fromCents(shippingCents),
     grandTotal: fromCents(subtotalCents + gstCents + shippingCents)
   };
+}
+
+function percentageCents(cents, percent) {
+  return Math.floor((cents * percent + 50) / 100);
+}
+
+function bulkDiscountPercent(quantity) {
+  return quantity >= 10 ? 15 : quantity >= 5 ? 8 : 0;
 }
 
 function productPrice(product, currency = state.currency) {
@@ -300,13 +360,15 @@ function attachMediaFallback(container) {
   }, { once: true });
 }
 
-function showCatalogMessage(message) {
+function showCatalogMessage(message, status = "warning") {
   elements.catalogMessage.textContent = message;
+  elements.catalogMessage.className = `status-banner is-${status}`;
   elements.catalogMessage.hidden = false;
 }
 
 function clearCatalogMessage() {
   elements.catalogMessage.textContent = "";
+  elements.catalogMessage.className = "status-banner";
   elements.catalogMessage.hidden = true;
 }
 
@@ -344,6 +406,7 @@ async function fetchProducts({ refreshBrands = false } = {}) {
     if (requestId !== state.requestNumber) return;
 
     state.visibleProducts = products;
+    showCatalogMessage("Live inventory connected.", "connected");
     if (refreshBrands || state.allProducts.length === 0) {
       state.allProducts = products;
     }
@@ -352,6 +415,10 @@ async function fetchProducts({ refreshBrands = false } = {}) {
   } catch (error) {
     if (requestId !== state.requestNumber) return;
     console.warn("API offline, loading local inventory catalog.", error);
+    showCatalogMessage(
+      "Backend unreachable — showing demo inventory. Online checkout and live stock updates are unavailable.",
+      "offline"
+    );
     const q = state.query.trim().toLowerCase();
     state.allProducts = FALLBACK_PRODUCTS;
     state.visibleProducts = FALLBACK_PRODUCTS.filter((p) => {
@@ -413,6 +480,7 @@ function createProductCard(product, index) {
     <div class="card-meta"><span class="card-category">${escapeHtml(product.category)}</span><span class="card-sku">${escapeHtml(product.sku)}</span></div>
     <h3>${escapeHtml(product.name)}</h3>
     <div class="spec-preview">${specMarkup}</div>
+    <div class="card-compare"><button class="compare-toggle${state.compareSkus.includes(product.sku) ? " is-selected" : ""}" type="button" aria-pressed="${state.compareSkus.includes(product.sku)}">${state.compareSkus.includes(product.sku) ? "Selected" : "Compare"}</button></div>
     <div class="card-bottom">
       <span class="stock-label ${inStock ? "" : "is-out"}">${inStock ? `${stockQty} in stock` : "Out of Stock"}</span>
       <div class="card-price-row">
@@ -424,7 +492,7 @@ function createProductCard(product, index) {
   attachMediaFallback(card.querySelector(".card-art"));
 
   card.addEventListener("click", (event) => {
-    if (event.target.closest(".add-button")) return;
+    if (event.target.closest(".add-button, .compare-toggle")) return;
     openDatasheet(product.sku);
   });
   card.addEventListener("keydown", (event) => {
@@ -436,8 +504,79 @@ function createProductCard(product, index) {
     event.stopPropagation();
     addToCart(product);
   });
+  card.querySelector(".compare-toggle").addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleCompare(product.sku);
+  });
   bindQuickReview(card, product);
   return card;
+}
+
+function toggleCompare(sku) {
+  if (state.compareSkus.includes(sku)) {
+    state.compareSkus = state.compareSkus.filter((item) => item !== sku);
+  } else if (state.compareSkus.length < 3) {
+    state.compareSkus.push(sku);
+  } else {
+    showCatalogMessage("You can compare up to 3 products at a time.");
+    return;
+  }
+
+  try {
+    localStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(state.compareSkus));
+  } catch (error) {
+    console.error("Could not save the comparison selection.", error);
+    showCatalogMessage("Your browser could not save the comparison selection.");
+  }
+  updateCompareTray();
+  renderProducts();
+}
+
+function updateCompareTray() {
+  const count = state.compareSkus.length;
+  elements.compareTray.hidden = count === 0;
+  elements.compareCount.textContent = `${count} ${count === 1 ? "product" : "products"} selected`;
+  elements.compareOpen.disabled = count < 2;
+}
+
+async function openComparison() {
+  if (state.compareSkus.length < 2) return;
+  elements.compareContent.innerHTML = '<div class="dialog-loading" role="status">Loading live product specifications…</div>';
+  elements.compareDialog.showModal();
+  try {
+    const response = await fetch(`${API_BASE}/products/batch?skus=${encodeURIComponent(state.compareSkus.join(","))}`);
+    if (!response.ok) throw new Error(`Comparison lookup failed (${response.status}).`);
+    const products = await response.json();
+    renderComparison(products);
+  } catch (error) {
+    console.warn("Live comparison unavailable; using the local catalog.", error);
+    const catalog = [...state.allProducts, ...FALLBACK_PRODUCTS];
+    renderComparison(state.compareSkus
+      .map((sku) => catalog.find((product) => product.sku === sku))
+      .filter(Boolean));
+  }
+}
+
+function renderComparison(products) {
+  if (products.length < 2) {
+    elements.compareContent.innerHTML = '<p class="datasheet-error" role="alert">At least two selected products could not be found.</p>';
+    return;
+  }
+
+  const specKeys = [...new Set(products.flatMap((product) => Object.keys(product.specs || {})))];
+  const headings = products.map((product) => `<th scope="col">${escapeHtml(product.name)}<span>${escapeHtml(product.sku)}</span></th>`).join("");
+  const rows = [
+    ["Price", (product) => formatMoney(productPrice(product))],
+    ["Stock", (product) => `${Math.max(0, Number(product.stockQty) || 0)} available`],
+    ...specKeys.map((key) => [formatSpecLabel(key), (product) => (
+      Object.hasOwn(product.specs || {}, key) ? formatSpecValue(product.specs[key]) : "—"
+    )])
+  ];
+  elements.compareContent.innerHTML = `
+    <div class="compare-table-wrap"><table class="compare-table">
+      <thead><tr><th scope="col">Specification</th>${headings}</tr></thead>
+      <tbody>${rows.map(([label, valueFor]) => `<tr><th scope="row">${escapeHtml(label)}</th>${products.map((product) => `<td>${escapeHtml(valueFor(product))}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table></div>`;
 }
 
 function bindQuickReview(card, product) {
@@ -689,6 +828,11 @@ function renderCart() {
 
   for (const item of state.cart) {
     const thumbSrc = item.image || resolveProductImage(item);
+    const discountPercent = bulkDiscountPercent(item.quantity);
+    const discountAmount = fromCents(percentageCents(
+      toCents(productPrice(item)) * item.quantity,
+      discountPercent
+    ));
     const line = document.createElement("article");
     line.className = `cart-line${thumbSrc ? " has-thumb" : ""}`;
     line.innerHTML = `
@@ -697,6 +841,7 @@ function renderCart() {
         <p class="eyebrow">${escapeHtml(item.sku)}</p>
         <h3>${escapeHtml(item.name)}</h3>
         <span class="cart-line-price">${formatMoney(productPrice(item))} each</span>
+        ${discountPercent ? `<span class="bulk-savings">${discountPercent}% bulk discount · save ${formatMoney(discountAmount)}</span>` : ""}
       </div>
       <div class="cart-line-actions">
         <div class="quantity-control" aria-label="Quantity">
@@ -725,13 +870,17 @@ function renderCart() {
 }
 
 function renderTotals(container, totals, { compact = false, currency = state.currency } = {}) {
-  const rows = [
-    ["Subtotal", totals.subtotal],
-    ["GST · 18%", totals.gstAmount],
-    ["Shipping", totals.shippingFee]
-  ];
-  container.innerHTML = `${rows.map(([label, amount]) => `
-    <div class="total-row"><span>${label}</span><span>${formatMoney(amount, currency)}</span></div>`).join("")}
+  const discountAmount = Number(totals.discountAmount) || 0;
+  const grossSubtotal = Number.isFinite(Number(totals.grossSubtotal))
+    ? Number(totals.grossSubtotal)
+    : Number(totals.subtotal) + discountAmount;
+  const subtotalLabel = discountAmount > 0 ? "Taxable subtotal" : "Subtotal";
+  container.innerHTML = `
+    <div class="total-row"><span>Subtotal</span><span>${formatMoney(grossSubtotal, currency)}</span></div>
+    ${discountAmount > 0 ? `<div class="total-row total-discount"><span>Bulk discount</span><span>−${formatMoney(discountAmount, currency)}</span></div>` : ""}
+    ${discountAmount > 0 ? `<div class="total-row"><span>${subtotalLabel}</span><span>${formatMoney(totals.subtotal, currency)}</span></div>` : ""}
+    <div class="total-row"><span>GST · 18%</span><span>${formatMoney(totals.gstAmount, currency)}</span></div>
+    <div class="total-row"><span>Shipping</span><span>${formatMoney(totals.shippingFee, currency)}</span></div>
     <div class="total-row total-grand"><span>${compact ? "Total paid" : "Grand total"}</span><span>${formatMoney(totals.grandTotal, currency)}</span></div>`;
 }
 
@@ -756,35 +905,198 @@ function closeDrawer() {
 
 function showReceipt(receipt) {
   state.activeReceipt = receipt;
+  const cancelled = receipt.fulfillmentStatus === "CANCELLED";
   elements.checkoutPanel.hidden = true;
   elements.cartEmpty.hidden = true;
   elements.cartItems.replaceChildren();
   elements.receiptPanel.hidden = false;
+  elements.receiptSuccess.classList.toggle("is-cancelled", cancelled);
+  const icon = cancelled ? "×" : receipt.demo ? "!" : "✓";
+  const label = receipt.demo
+    ? cancelled ? "DEMO · CANCELLED LOCALLY" : "DEMO · NOT SUBMITTED"
+    : cancelled ? "ORDER CANCELLED" : "ORDER CONFIRMED";
+  elements.receiptSuccess.innerHTML = `<span aria-hidden="true">${icon}</span> ${label}`;
+  elements.receiptTitle.innerHTML = cancelled ? "Order<br><em>cancelled.</em>" : "Your parts are<br><em>in motion.</em>";
   elements.receiptOrderCode.textContent = receipt.orderCode;
 
   elements.receiptItems.innerHTML = (receipt.items || []).map((item) => `
     <div class="receipt-item">
-      <div><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.sku)} · ${item.quantity} × ${formatMoney(item.unitPrice)}</span></div>
-      <b>${formatMoney(item.lineTotal)}</b>
+      <div><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.sku)} · ${item.quantity} × ${formatMoney(item.unitPrice, receipt.currency)}</span>
+      ${item.bulkDiscountPercent ? `<span class="bulk-savings">${item.bulkDiscountPercent}% bulk discount · saved ${formatMoney(item.discountAmount, receipt.currency)}</span>` : ""}</div>
+      <b>${formatMoney(item.lineTotal, receipt.currency)}</b>
     </div>`).join("");
   renderTotals(elements.receiptTotals, {
     subtotal: receipt.subtotal,
+    discountAmount: receipt.discountAmount || 0,
     gstAmount: receipt.gstAmount,
     shippingFee: receipt.shippingFee,
     grandTotal: receipt.grandTotal
   }, { compact: true, currency: receipt.currency });
+  elements.receiptInvoice.innerHTML = renderInvoice(receipt);
+  renderTimeline(
+    elements.receiptTracker,
+    receipt.fulfillmentStatus || "PACKED",
+    receipt.statusNote || "Your order is packed and being prepared for dispatch.",
+    [`${(receipt.items || []).length} line items`, formatMoney(receipt.grandTotal, receipt.currency)],
+    receipt.refundMessage
+  );
+  renderCancelControl(elements.receiptTracker, receipt);
+  const gstInvoice = receipt.buyerGstin ? `
+    <div class="print-invoice">
+      <h2>B2B Tax Invoice</h2>
+      <p>Buyer GSTIN: ${escapeHtml(receipt.buyerGstin)} · ${isValidGstin(receipt.buyerGstin) ? "Valid format" : "Invalid format"}</p>
+      <p>Taxable value: ${formatMoney(receipt.subtotal, receipt.currency)}</p>
+      ${receipt.taxSplitType === "CGST_SGST"
+        ? `<p>CGST: ${formatMoney(fromCents(receipt.cgstCents || 0), receipt.currency)} · SGST: ${formatMoney(fromCents(receipt.sgstCents || 0), receipt.currency)}</p>`
+        : `<p>IGST: ${formatMoney(fromCents(receipt.igstCents || 0), receipt.currency)}</p>`}
+    </div>` : "";
   elements.printReceiptArea.innerHTML = `
     <p class="print-kicker">INNOVATION INVENTORY · ORDER RECEIPT</p>
-    <h1>Order confirmed</h1>
+    <h1>${cancelled ? "Order cancelled" : receipt.demo ? "Demo order · not submitted" : "Order confirmed"}</h1>
     <p class="print-order-code">${escapeHtml(receipt.orderCode)}</p>
     <p>${escapeHtml(receipt.customerName)} · ${escapeHtml(receipt.customerEmail)}</p>
     <p>${escapeHtml(receipt.shippingAddress)}</p>
+    ${receipt.refundMessage ? `<p>${escapeHtml(receipt.refundMessage)}</p>` : ""}
     ${(receipt.items || []).map((item) => `
-      <div class="print-line"><span>${escapeHtml(item.name)} · ${item.quantity} × ${formatMoney(item.unitPrice, receipt.currency)}</span><strong>${formatMoney(item.lineTotal, receipt.currency)}</strong></div>`).join("")}
-    <div class="print-line"><span>Subtotal</span><span>${formatMoney(receipt.subtotal, receipt.currency)}</span></div>
+      <div class="print-line"><span>${escapeHtml(item.name)} · ${item.quantity} × ${formatMoney(item.unitPrice, receipt.currency)}${item.bulkDiscountPercent ? ` · ${item.bulkDiscountPercent}% bulk savings ${formatMoney(item.discountAmount, receipt.currency)}` : ""}</span><strong>${formatMoney(item.lineTotal, receipt.currency)}</strong></div>`).join("")}
+    <div class="print-line"><span>Subtotal</span><span>${formatMoney(Number(receipt.subtotal) + Number(receipt.discountAmount || 0), receipt.currency)}</span></div>
+    ${Number(receipt.discountAmount) > 0 ? `<div class="print-line"><span>Bulk discount</span><span>−${formatMoney(receipt.discountAmount, receipt.currency)}</span></div>` : ""}
+    <div class="print-line"><span>Taxable subtotal</span><span>${formatMoney(receipt.subtotal, receipt.currency)}</span></div>
     <div class="print-line"><span>GST · 18%</span><span>${formatMoney(receipt.gstAmount, receipt.currency)}</span></div>
     <div class="print-line"><span>Shipping</span><span>${formatMoney(receipt.shippingFee, receipt.currency)}</span></div>
-    <div class="print-line print-total"><span>Grand total · ${escapeHtml(receipt.currency)}</span><span>${formatMoney(receipt.grandTotal, receipt.currency)}</span></div>`;
+    <div class="print-line print-total"><span>Grand total · ${escapeHtml(receipt.currency)}</span><span>${formatMoney(receipt.grandTotal, receipt.currency)}</span></div>${gstInvoice}`;
+}
+
+function isValidGstin(gstin) {
+  return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(gstin || "").toUpperCase());
+}
+
+function renderInvoice(receipt) {
+  if (!receipt.buyerGstin) return "";
+  const splitType = receipt.taxSplitType || (receipt.buyerGstin.startsWith("33") ? "CGST_SGST" : "IGST");
+  return `<section class="invoice-block">
+    <h4>B2B Tax Invoice</h4>
+    <p>Buyer GSTIN <strong>${escapeHtml(receipt.buyerGstin)}</strong> · ${isValidGstin(receipt.buyerGstin) ? "Valid format" : "Invalid format"}</p>
+    <div class="invoice-row"><span>Taxable value</span><strong>${formatMoney(receipt.subtotal, receipt.currency)}</strong></div>
+    ${splitType === "CGST_SGST"
+      ? `<div class="invoice-row"><span>CGST + SGST</span><strong>${formatMoney(fromCents(receipt.cgstCents || 0), receipt.currency)} + ${formatMoney(fromCents(receipt.sgstCents || 0), receipt.currency)}</strong></div>`
+      : `<div class="invoice-row"><span>IGST</span><strong>${formatMoney(fromCents(receipt.igstCents || 0), receipt.currency)}</strong></div>`}
+  </section>`;
+}
+
+function renderTimeline(container, status, note, details = [], refundMessage = "") {
+  const detailsMarkup = details.length
+    ? `<p class="tracker-details">${details.map(escapeHtml).join(" · ")}</p>`
+    : "";
+  if (status === "CANCELLED") {
+    container.innerHTML = `
+      <span class="tracker-cancelled-badge">Cancelled</span>
+      <p class="tracker-note">${escapeHtml(note || "This order has been cancelled.")}</p>
+      ${refundMessage ? `<p class="tracker-refund-message">${escapeHtml(refundMessage)}</p>` : ""}
+      ${detailsMarkup}`;
+    return;
+  }
+
+  const stages = status === "CONFIRMED"
+    ? ["CONFIRMED", "SHIPPED", "DELIVERED"]
+    : ["PACKED", "SHIPPED", "DELIVERED"];
+  const currentIndex = stages.indexOf(status);
+  const stageLabels = [
+    status === "CONFIRMED" ? "1. Confirmed" : "1. Packed",
+    "2. Shipped",
+    "3. Delivered"
+  ];
+  container.innerHTML = `
+    <ol class="tracker-timeline">${stageLabels.map((label, index) => `
+      <li class="${index <= currentIndex ? "is-complete" : ""} ${index === currentIndex ? "is-current" : ""}">
+        <span>${label}</span><small>${index < currentIndex ? "Complete" : index === currentIndex ? "Current status" : "Pending"}</small>
+      </li>`).join("")}</ol>
+    <p class="tracker-note">${escapeHtml(note || "Order status is being updated.")}</p>
+    ${detailsMarkup}`;
+}
+
+function isOrderCancellable(order) {
+  if (order.demo) {
+    const createdAt = Date.parse(order.createdAt || "");
+    return ["CREATED", "CONFIRMED"].includes(order.fulfillmentStatus)
+      && Number.isFinite(createdAt)
+      && Date.now() - createdAt <= 15 * 60 * 1000;
+  }
+  return order.canCancel === true;
+}
+
+function renderCancelControl(container, order) {
+  if (!isOrderCancellable(order)) return;
+  const button = elements.cancelOrderTemplate.content.firstElementChild.cloneNode(true);
+  button.dataset.orderCode = order.orderCode || orderIdFromForm();
+  container.append(button);
+}
+
+function showCancellationError(button, message) {
+  let error = button.parentElement.querySelector(".cancel-order-error");
+  if (!error) {
+    error = document.createElement("p");
+    error.className = "cancel-order-error";
+    error.setAttribute("role", "alert");
+    button.parentElement.append(error);
+  }
+  error.textContent = message;
+}
+
+async function cancelOrder(button) {
+  const orderCode = button.dataset.orderCode;
+  if (!orderCode) return;
+  const demoOrder = loadDemoOrder(orderCode);
+  const confirmation = demoOrder
+    ? `Cancel demo order ${orderCode}? This only changes its local demo status.`
+    : `Cancel order ${orderCode}? Its items will be returned to available stock.`;
+  if (!window.confirm(confirmation)) return;
+
+  button.disabled = true;
+  button.textContent = "Cancelling…";
+  try {
+    let updatedOrder;
+    if (demoOrder) {
+      updatedOrder = {
+        ...demoOrder,
+        fulfillmentStatus: "CANCELLED",
+        statusNote: "Demo order cancelled locally. No payment or refund was processed.",
+        cancellationNote: "Cancelled by customer.",
+        cancelledAt: new Date().toISOString(),
+        refundStatus: "NOT_APPLICABLE",
+        refundMessage: "This demo order was not submitted; no payment or refund is due.",
+        canCancel: false
+      };
+      const demoOrders = JSON.parse(localStorage.getItem(DEMO_ORDERS_STORAGE_KEY) || "{}");
+      demoOrders[orderCode] = updatedOrder;
+      localStorage.setItem(DEMO_ORDERS_STORAGE_KEY, JSON.stringify(demoOrders));
+    } else {
+      const response = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderCode)}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({})
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(result.message || `Order cancellation failed (${response.status}).`);
+      }
+      updatedOrder = result;
+    }
+
+    if (state.activeReceipt?.orderCode === orderCode) {
+      state.activeReceipt = { ...state.activeReceipt, ...updatedOrder };
+      showReceipt(state.activeReceipt);
+    }
+    if (elements.trackerOrderId.value.trim() === orderCode) {
+      renderOrderTracking(updatedOrder);
+    }
+    await fetchProducts({ refreshBrands: true });
+  } catch (error) {
+    console.warn("Order cancellation request failed.", error);
+    showCancellationError(button, error.message || "Could not cancel this order. Please try again.");
+    button.disabled = false;
+    button.textContent = "Cancel order";
+  }
 }
 
 async function submitOrder(event) {
@@ -792,25 +1104,41 @@ async function submitOrder(event) {
   clearCheckoutError();
   if (state.cart.length === 0) return;
 
+  const availability = await ensurePincodeAvailability();
+  if (!availability) return;
+
   const formData = new FormData(elements.checkoutForm);
   const payload = {
     customerName: String(formData.get("customerName") || "").trim(),
     customerEmail: String(formData.get("customerEmail") || "").trim(),
     shippingAddress: String(formData.get("shippingAddress") || "").trim(),
+    deliveryPincode: String(formData.get("deliveryPincode") || "").trim(),
+    buyerGstin: String(formData.get("buyerGstin") || "").trim().toUpperCase(),
     paymentMethod: String(formData.get("paymentMethod") || ""),
     currency: state.currency,
     items: state.cart.map(({ sku, quantity }) => ({ sku, quantity }))
   };
+  if (payload.paymentMethod === "COD" && !availability.codAvailable) {
+    showCheckoutError("Cash on delivery is not available for this pincode. Choose another payment method.");
+    return;
+  }
 
   elements.checkoutSubmit.disabled = true;
   try {
     if (payload.paymentMethod === "COD") {
       elements.checkoutSubmit.querySelector("span").textContent = "Placing COD order…";
-      const response = await fetch(`${API_BASE}/orders`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(payload)
-      });
+      let response;
+      try {
+        response = await fetch(`${API_BASE}/orders`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(payload)
+        });
+      } catch (error) {
+        console.warn("Order API unavailable; completing an explicitly marked local demo order.", error);
+        await completeOrder(createDemoReceipt(payload));
+        return;
+      }
       const result = await response.json().catch(() => ({}));
       if (response.status !== 201) {
         showCheckoutError(result.message || result.detail || `The order could not be placed (${response.status}).`);
@@ -874,7 +1202,131 @@ async function submitOrder(event) {
   }
 }
 
+function fallbackPincodeAvailability(pincode) {
+  const rule = [
+    { prefix: "110", etaMinDays: 2, etaMaxDays: 4, hubName: "Delhi Hub" },
+    { prefix: "400", etaMinDays: 2, etaMaxDays: 4, hubName: "Mumbai Hub" },
+    { prefix: "560", etaMinDays: 2, etaMaxDays: 4, hubName: "Bengaluru Hub" },
+    { prefix: "600", etaMinDays: 3, etaMaxDays: 5, hubName: "Chennai Hub" },
+    { prefix: "700", etaMinDays: 3, etaMaxDays: 5, hubName: "Kolkata Hub" }
+  ].find((entry) => pincode.startsWith(entry.prefix));
+  return {
+    pincode,
+    serviceable: Boolean(rule),
+    codAvailable: Boolean(rule),
+    etaMinDays: rule ? rule.etaMinDays : 7,
+    etaMaxDays: rule ? rule.etaMaxDays : 12,
+    hubName: rule ? rule.hubName : "Availability not confirmed"
+  };
+}
+
+function formatDeliveryWindow(minDays, maxDays) {
+  const dateLabel = (days) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(date);
+  };
+  return `${dateLabel(minDays)}–${dateLabel(maxDays)}`;
+}
+
+async function checkPincode() {
+  const pincode = elements.deliveryPincode.value.trim();
+  if (!/^\d{6}$/.test(pincode)) {
+    state.pincodeAvailability = null;
+    elements.pincodeResult.textContent = "Enter a valid 6-digit Indian pincode.";
+    elements.pincodeResult.className = "pincode-result is-error";
+    return null;
+  }
+
+  elements.pincodeResult.textContent = "Checking serviceability…";
+  elements.pincodeResult.className = "pincode-result";
+  try {
+    const response = await fetch(`${API_BASE}/shipping/pincode/${encodeURIComponent(pincode)}`);
+    if (!response.ok) throw new Error(`Pincode lookup failed (${response.status}).`);
+    state.pincodeAvailability = await response.json();
+  } catch (error) {
+    console.warn("Pincode API unavailable; using local delivery rules.", error);
+    state.pincodeAvailability = fallbackPincodeAvailability(pincode);
+    state.pincodeAvailability.offlineEstimate = true;
+  }
+
+  const result = state.pincodeAvailability;
+  const delivery = result.serviceable
+    ? `Estimated delivery ${formatDeliveryWindow(result.etaMinDays, result.etaMaxDays)}`
+    : `Delivery service is not confirmed (${formatDeliveryWindow(result.etaMinDays, result.etaMaxDays)} estimate)`;
+  elements.pincodeResult.textContent = `${result.offlineEstimate ? "Offline estimate · " : ""}${result.codAvailable ? "COD available" : "Prepaid only"} · ${delivery} · ${result.hubName}`;
+  elements.pincodeResult.className = `pincode-result ${result.codAvailable ? "is-success" : "is-warning"}`;
+  return result;
+}
+
+async function ensurePincodeAvailability() {
+  const pincode = elements.deliveryPincode.value.trim();
+  if (state.pincodeAvailability && state.pincodeAvailability.pincode === pincode) {
+    return state.pincodeAvailability;
+  }
+  const result = await checkPincode();
+  if (!result) {
+    elements.deliveryPincode.focus();
+    return null;
+  }
+  return result;
+}
+
+function createDemoReceipt(payload) {
+  const totals = calculateTotals(state.cart, payload.currency);
+  const items = state.cart.map((item) => {
+    const discountPercent = bulkDiscountPercent(item.quantity);
+    const discountAmount = fromCents(percentageCents(
+      toCents(productPrice(item, payload.currency)) * item.quantity,
+      discountPercent
+    ));
+    const lineGross = toCents(productPrice(item, payload.currency)) * item.quantity;
+    return {
+      sku: item.sku,
+      name: item.name,
+      quantity: item.quantity,
+      unitPrice: productPrice(item, payload.currency),
+      unitDiscount: fromCents(percentageCents(toCents(productPrice(item, payload.currency)), discountPercent)),
+      discountAmount,
+      bulkDiscountPercent: discountPercent,
+      lineTotal: fromCents(lineGross - toCents(discountAmount))
+    };
+  });
+  const gstCents = toCents(totals.gstAmount);
+  const isIntraState = payload.buyerGstin.startsWith("33");
+  const cgstCents = payload.buyerGstin ? Math.floor(gstCents / 2) : 0;
+  const sgstCents = payload.buyerGstin && isIntraState ? gstCents - cgstCents : 0;
+  return {
+    ...totals,
+    orderCode: `DEMO-${Date.now()}`,
+    customerName: payload.customerName,
+    customerEmail: payload.customerEmail,
+    shippingAddress: payload.shippingAddress,
+    currency: payload.currency,
+    createdAt: new Date().toISOString(),
+    items,
+    buyerGstin: payload.buyerGstin || null,
+    taxSplitType: payload.buyerGstin ? (isIntraState ? "CGST_SGST" : "IGST") : null,
+    cgstCents: payload.buyerGstin && isIntraState ? cgstCents : 0,
+    sgstCents,
+    igstCents: payload.buyerGstin && !isIntraState ? gstCents : 0,
+    fulfillmentStatus: "CONFIRMED",
+    statusNote: "This offline demo order was not submitted to the store.",
+    canCancel: true,
+    demo: true
+  };
+}
+
 async function completeOrder(receipt) {
+  if (receipt.demo) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DEMO_ORDERS_STORAGE_KEY) || "{}");
+      saved[receipt.orderCode] = receipt;
+      localStorage.setItem(DEMO_ORDERS_STORAGE_KEY, JSON.stringify(saved));
+    } catch (error) {
+      console.error("Could not save the demo order for later tracking.", error);
+    }
+  }
   state.cart = [];
   saveCart();
   renderCart();
@@ -914,6 +1366,188 @@ async function verifyRazorpayPayment(checkoutPayload, paymentResponse) {
   }
 }
 
+function csvEscape(value) {
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function exportBomCsv() {
+  if (state.cart.length === 0) {
+    elements.bomMessage.textContent = "Add items to your manifest before exporting.";
+    return;
+  }
+  const priceKey = state.currency === "INR" ? "priceInr" : "priceUsd";
+  const rows = [
+    ["SKU", "Product Name", "Quantity", "Unit Price", "Bulk Discount %", "Line Total"],
+    ...state.cart.map((item) => {
+      const percent = bulkDiscountPercent(item.quantity);
+      const grossCents = toCents(item[priceKey]) * item.quantity;
+      const discountCents = percentageCents(grossCents, percent);
+      return [
+        item.sku,
+        item.name,
+        item.quantity,
+        Number(item[priceKey]).toFixed(2),
+        percent,
+        fromCents(grossCents - discountCents).toFixed(2)
+      ];
+    })
+  ];
+  const csv = rows.map((row) => row.map(csvEscape).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `innovation-inventory-bom-${state.currency.toLowerCase()}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  elements.bomMessage.textContent = "BOM CSV exported.";
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let value = "";
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (quoted && character === '"' && text[index + 1] === '"') {
+      value += '"';
+      index += 1;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (!quoted && character === ",") {
+      row.push(value);
+      value = "";
+    } else if (!quoted && (character === "\n" || character === "\r")) {
+      if (character === "\r" && text[index + 1] === "\n") index += 1;
+      row.push(value);
+      rows.push(row);
+      row = [];
+      value = "";
+    } else {
+      value += character;
+    }
+  }
+  if (value.length || row.length) {
+    row.push(value);
+    rows.push(row);
+  }
+  if (quoted) throw new Error("CSV contains an unterminated quoted field.");
+  return rows;
+}
+
+async function importBomCsv(file) {
+  elements.bomMessage.textContent = "";
+  try {
+    const rows = parseCsv((await file.text()).replace(/^\uFEFF/, ""));
+    if (rows.length < 2) throw new Error("CSV must include a header and at least one product row.");
+    const headers = rows[0].map((value) => value.trim().toLowerCase());
+    const skuIndex = headers.indexOf("sku");
+    const quantityIndex = headers.indexOf("quantity");
+    if (skuIndex < 0 || quantityIndex < 0) throw new Error("CSV needs SKU and Quantity columns.");
+    const products = [...state.allProducts, ...FALLBACK_PRODUCTS];
+    let imported = 0;
+    let skipped = 0;
+    for (const row of rows.slice(1)) {
+      const sku = String(row[skuIndex] || "").trim();
+      const quantity = Number(String(row[quantityIndex] || "").trim());
+      if (!sku && !quantity) continue;
+      if (!sku || !Number.isInteger(quantity) || quantity < 1) {
+        skipped += 1;
+        continue;
+      }
+      const product = products.find((entry) => entry.sku.toLowerCase() === sku.toLowerCase());
+      if (!product || Number(product.stockQty) < 1) {
+        skipped += 1;
+        continue;
+      }
+      const existing = state.cart.find((item) => item.sku === product.sku);
+      const currentQuantity = existing ? existing.quantity : 0;
+      const adjustedQuantity = Math.min(Number(product.stockQty), currentQuantity + quantity);
+      if (existing) {
+        existing.quantity = adjustedQuantity;
+        existing.stockQty = Number(product.stockQty);
+      } else {
+        state.cart.push({
+          sku: product.sku,
+          name: product.name,
+          image: resolveProductImage(product),
+          priceInr: Number(product.priceInr) || 0,
+          priceUsd: Number(product.priceUsd) || 0,
+          stockQty: Number(product.stockQty),
+          quantity: adjustedQuantity
+        });
+      }
+      if (adjustedQuantity < currentQuantity + quantity) skipped += 1;
+      imported += 1;
+    }
+    saveCart();
+    renderCart();
+    elements.bomMessage.textContent = `${imported} row${imported === 1 ? "" : "s"} imported${skipped ? `; ${skipped} skipped or adjusted for stock` : ""}.`;
+  } catch (error) {
+    console.error("Could not import BOM CSV.", error);
+    elements.bomMessage.textContent = error.message || "Could not read this BOM CSV file.";
+  }
+}
+
+async function trackOrder(event) {
+  event.preventDefault();
+  const orderId = elements.trackerOrderId.value.trim();
+  if (!orderId) return;
+  elements.trackerResult.hidden = false;
+  elements.trackerResult.setAttribute("aria-busy", "true");
+  elements.trackerResult.innerHTML = '<p class="dialog-loading" role="status">Looking up order…</p>';
+  try {
+    const response = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}/track`);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || `Order lookup failed (${response.status}).`);
+    renderOrderTracking(result);
+  } catch (error) {
+    const demoOrder = loadDemoOrder(orderId);
+    if (demoOrder) {
+      renderOrderTracking(demoOrder);
+    } else {
+      console.warn("Order tracking request failed.", error);
+      elements.trackerResult.innerHTML = `<p class="tracker-error" role="alert">${escapeHtml(error.message || "Could not retrieve this order.")}</p>`;
+    }
+  } finally {
+    elements.trackerResult.setAttribute("aria-busy", "false");
+  }
+}
+
+function loadDemoOrder(orderId) {
+  if (!orderId.startsWith("DEMO-")) return null;
+  try {
+    const demoOrders = JSON.parse(localStorage.getItem(DEMO_ORDERS_STORAGE_KEY) || "{}");
+    return demoOrders[orderId] || null;
+  } catch (error) {
+    console.error("Could not read saved demo orders.", error);
+    return null;
+  }
+}
+
+function renderOrderTracking(order) {
+  const details = [
+    ...(order.items || []).map((item) => `${item.quantity} × ${item.name}`),
+    order.grandTotal ? formatMoney(order.grandTotal, order.currency) : ""
+  ].filter(Boolean);
+  elements.trackerResult.innerHTML = `<h3>${escapeHtml(order.orderCode || orderIdFromForm())}</h3>`;
+  const timeline = document.createElement("div");
+  renderTimeline(
+    timeline,
+    order.fulfillmentStatus || "PACKED",
+    order.statusNote || "Your order is packed and being prepared for dispatch.",
+    details,
+    order.refundMessage
+  );
+  elements.trackerResult.append(timeline);
+  renderCancelControl(elements.trackerResult, order);
+}
+
+function orderIdFromForm() {
+  return elements.trackerOrderId.value.trim();
+}
+
 function setCurrency() {
   state.currency = state.currency === "INR" ? "USD" : "INR";
   const symbol = state.currency === "INR" ? "₹" : "$";
@@ -924,6 +1558,7 @@ function setCurrency() {
   if (state.activeReceipt) {
     renderTotals(elements.receiptTotals, {
       subtotal: state.activeReceipt.subtotal,
+      discountAmount: state.activeReceipt.discountAmount || 0,
       gstAmount: state.activeReceipt.gstAmount,
       shippingFee: state.activeReceipt.shippingFee,
       grandTotal: state.activeReceipt.grandTotal
@@ -985,6 +1620,44 @@ function attachEvents() {
   elements.drawerClose.addEventListener("click", closeDrawer);
   elements.drawerScrim.addEventListener("click", closeDrawer);
   elements.checkoutForm.addEventListener("submit", submitOrder);
+  elements.pincodeCheck.addEventListener("click", checkPincode);
+  elements.deliveryPincode.addEventListener("input", () => {
+    if (state.pincodeAvailability?.pincode !== elements.deliveryPincode.value.trim()) {
+      state.pincodeAvailability = null;
+      elements.pincodeResult.textContent = "";
+      elements.pincodeResult.className = "pincode-result";
+    }
+  });
+  document.querySelector("#buyer-gstin").addEventListener("input", (event) => {
+    event.target.value = event.target.value.toUpperCase();
+  });
+  elements.bomExport.addEventListener("click", exportBomCsv);
+  elements.bomImport.addEventListener("change", () => {
+    const file = elements.bomImport.files?.[0];
+    if (file) importBomCsv(file);
+    elements.bomImport.value = "";
+  });
+  elements.compareOpen.addEventListener("click", openComparison);
+  elements.compareClear.addEventListener("click", () => {
+    state.compareSkus = [];
+    try {
+      localStorage.removeItem(COMPARE_STORAGE_KEY);
+    } catch (error) {
+      console.error("Could not clear the saved comparison selection.", error);
+    }
+    updateCompareTray();
+    renderProducts();
+  });
+  elements.compareClose.addEventListener("click", () => elements.compareDialog.close());
+  elements.compareDialog.addEventListener("click", (event) => {
+    if (event.target === elements.compareDialog) elements.compareDialog.close();
+  });
+  elements.trackerForm.addEventListener("submit", trackOrder);
+  document.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest("[data-cancel-order]");
+    if (button) cancelOrder(button);
+  });
   elements.datasheetClose.addEventListener("click", () => elements.datasheetDialog.close());
   elements.datasheetDialog.addEventListener("click", (event) => {
     if (event.target === elements.datasheetDialog) {
@@ -1019,6 +1692,7 @@ function attachEvents() {
 
 function initialize() {
   attachEvents();
+  updateCompareTray();
   renderCart();
   fetchProducts({ refreshBrands: true });
 }

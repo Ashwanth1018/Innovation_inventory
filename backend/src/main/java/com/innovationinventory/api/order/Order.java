@@ -11,6 +11,7 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -52,8 +53,38 @@ public class Order {
     @Column(name = "grand_total", nullable = false, precision = 10, scale = 2)
     private BigDecimal grandTotal;
 
+    @Column(name = "buyer_gstin", length = 15)
+    private String buyerGstin;
+
+    @Column(name = "tax_split_type", length = 12)
+    private String taxSplitType;
+
+    @Column(name = "cgst_cents", nullable = false)
+    private long cgstCents;
+
+    @Column(name = "sgst_cents", nullable = false)
+    private long sgstCents;
+
+    @Column(name = "igst_cents", nullable = false)
+    private long igstCents;
+
     @Column(nullable = false, length = 20)
     private String status;
+
+    @Column(name = "fulfillment_status", nullable = false, length = 20)
+    private String fulfillmentStatus;
+
+    @Column(name = "status_updated_at", nullable = false)
+    private LocalDateTime statusUpdatedAt;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
+    @Column(name = "cancellation_note", length = 255)
+    private String cancellationNote;
+
+    @Column(name = "refund_status", nullable = false, length = 24)
+    private String refundStatus;
 
     @Column(name = "razorpay_order_id", length = 64)
     private String razorpayOrderId;
@@ -81,6 +112,11 @@ public class Order {
             BigDecimal gstAmount,
             BigDecimal shippingFee,
             BigDecimal grandTotal,
+            String buyerGstin,
+            String taxSplitType,
+            long cgstCents,
+            long sgstCents,
+            long igstCents,
             String status) {
         this.orderCode = orderCode;
         this.customerName = customerName;
@@ -92,7 +128,16 @@ public class Order {
         this.gstAmount = gstAmount;
         this.shippingFee = shippingFee;
         this.grandTotal = grandTotal;
+        this.buyerGstin = buyerGstin;
+        this.taxSplitType = taxSplitType;
+        this.cgstCents = cgstCents;
+        this.sgstCents = sgstCents;
+        this.igstCents = igstCents;
         this.status = status;
+        this.fulfillmentStatus = "CONFIRMED";
+        this.statusUpdatedAt = LocalDateTime.now();
+        this.createdAt = LocalDateTime.now();
+        this.refundStatus = "NOT_APPLICABLE";
     }
 
     void addItem(OrderItem item) {
@@ -103,6 +148,29 @@ public class Order {
     void setRazorpayPayment(String razorpayOrderId, String razorpayPaymentId) {
         this.razorpayOrderId = razorpayOrderId;
         this.razorpayPaymentId = razorpayPaymentId;
+    }
+
+    boolean canBeCancelled(LocalDateTime now, int graceMinutes) {
+        return ("CREATED".equals(fulfillmentStatus) || "CONFIRMED".equals(fulfillmentStatus))
+                && createdAt != null
+                && !createdAt.plus(graceMinutes, ChronoUnit.MINUTES).isBefore(now);
+    }
+
+    void updateFulfillmentStatus(String fulfillmentStatus) {
+        this.fulfillmentStatus = fulfillmentStatus;
+        this.statusUpdatedAt = LocalDateTime.now();
+    }
+
+    void cancel(String note, boolean refundPending, LocalDateTime now) {
+        this.fulfillmentStatus = "CANCELLED";
+        this.statusUpdatedAt = now;
+        this.cancelledAt = now;
+        this.cancellationNote = note;
+        this.refundStatus = refundPending ? "REFUND_PENDING" : "NOT_APPLICABLE";
+    }
+
+    void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
     }
 
     public String getOrderCode() {
@@ -147,6 +215,46 @@ public class Order {
 
     public String getStatus() {
         return status;
+    }
+
+    public String getBuyerGstin() {
+        return buyerGstin;
+    }
+
+    public String getTaxSplitType() {
+        return taxSplitType;
+    }
+
+    public long getCgstCents() {
+        return cgstCents;
+    }
+
+    public long getSgstCents() {
+        return sgstCents;
+    }
+
+    public long getIgstCents() {
+        return igstCents;
+    }
+
+    public String getFulfillmentStatus() {
+        return fulfillmentStatus;
+    }
+
+    public LocalDateTime getStatusUpdatedAt() {
+        return statusUpdatedAt;
+    }
+
+    public LocalDateTime getCancelledAt() {
+        return cancelledAt;
+    }
+
+    public String getCancellationNote() {
+        return cancellationNote;
+    }
+
+    public String getRefundStatus() {
+        return refundStatus;
     }
 
     public String getRazorpayOrderId() {

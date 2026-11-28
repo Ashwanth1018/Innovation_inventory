@@ -1,6 +1,7 @@
 package com.innovationinventory.api.shared;
 
 import com.innovationinventory.api.order.InsufficientStockException;
+import com.innovationinventory.api.order.OrderPolicyException;
 import com.innovationinventory.api.payment.PaymentSignatureException;
 import com.innovationinventory.api.payment.RazorpayGatewayException;
 import com.innovationinventory.api.payment.RazorpayNotConfiguredException;
@@ -39,6 +40,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(InsufficientStockException.class)
     public ResponseEntity<ApiErrorResponse> handleInsufficientStock(InsufficientStockException exception) {
+        return error(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    @ExceptionHandler(OrderPolicyException.class)
+    public ResponseEntity<ApiErrorResponse> handleOrderPolicy(OrderPolicyException exception) {
         return error(HttpStatus.CONFLICT, exception.getMessage());
     }
 

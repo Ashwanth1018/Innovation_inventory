@@ -1,7 +1,9 @@
 package com.innovationinventory.api.order;
 
 import com.innovationinventory.api.dto.CreateOrderRequest;
+import com.innovationinventory.api.dto.CancelOrderRequest;
 import com.innovationinventory.api.dto.OrderReceiptResponse;
+import com.innovationinventory.api.dto.OrderTrackingResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,5 +31,17 @@ public class OrderController {
     @GetMapping("/api/orders/{orderCode}")
     public OrderReceiptResponse getOrder(@PathVariable String orderCode) {
         return orderService.getOrderByCode(orderCode);
+    }
+
+    @PostMapping("/api/orders/{orderCode}/cancel")
+    public OrderReceiptResponse cancelOrder(
+            @PathVariable String orderCode,
+            @Valid @RequestBody(required = false) CancelOrderRequest request) {
+        return orderService.cancelOrder(orderCode, request == null ? null : request.reason());
+    }
+
+    @GetMapping("/api/orders/{orderCode}/track")
+    public OrderTrackingResponse trackOrder(@PathVariable String orderCode) {
+        return orderService.trackOrder(orderCode);
     }
 }

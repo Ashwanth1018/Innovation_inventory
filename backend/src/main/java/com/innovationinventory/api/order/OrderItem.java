@@ -37,13 +37,26 @@ public class OrderItem {
     @Column(name = "unit_price_snapshot", nullable = false, precision = 10, scale = 2)
     private BigDecimal unitPriceSnapshot;
 
+    @Column(name = "unit_discount_snapshot", nullable = false, precision = 10, scale = 2)
+    private BigDecimal unitDiscountSnapshot;
+
+    @Column(name = "line_discount_snapshot", nullable = false, precision = 10, scale = 2)
+    private BigDecimal lineDiscountSnapshot;
+
     protected OrderItem() {
     }
 
-    OrderItem(Product product, int quantity, BigDecimal unitPriceSnapshot) {
+    OrderItem(
+            Product product,
+            int quantity,
+            BigDecimal unitPriceSnapshot,
+            BigDecimal unitDiscountSnapshot,
+            BigDecimal lineDiscountSnapshot) {
         this.product = product;
         this.quantity = quantity;
         this.unitPriceSnapshot = unitPriceSnapshot;
+        this.unitDiscountSnapshot = unitDiscountSnapshot;
+        this.lineDiscountSnapshot = lineDiscountSnapshot;
     }
 
     void setOrder(Order order) {
@@ -60,5 +73,13 @@ public class OrderItem {
 
     public BigDecimal getUnitPriceSnapshot() {
         return unitPriceSnapshot;
+    }
+
+    public BigDecimal getUnitDiscountSnapshot() {
+        return unitDiscountSnapshot;
+    }
+
+    public BigDecimal getLineDiscountSnapshot() {
+        return lineDiscountSnapshot;
     }
 }

@@ -7,5 +7,8 @@ public record OrderItemSummary(
         String name,
         int quantity,
         BigDecimal unitPrice,
+        BigDecimal unitDiscount,
+        BigDecimal discountAmount,
+        int bulkDiscountPercent,
         BigDecimal lineTotal) {
 }

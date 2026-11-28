@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Arrays;
 
 @RestController
 public class ProductController {
@@ -24,6 +25,19 @@ public class ProductController {
             @RequestParam(required = false) Boolean inStock,
             @RequestParam(required = false) String q) {
         return productRepository.findFiltered(category, brand, inStock, q);
+    }
+
+    @GetMapping("/api/products/batch")
+    public List<Product> getProductsBySkuBatch(@RequestParam String skus) {
+        List<String> requestedSkus = Arrays.stream(skus.split(","))
+                .map(String::trim)
+                .filter(sku -> !sku.isEmpty())
+                .distinct()
+                .toList();
+        if (requestedSkus.isEmpty() || requestedSkus.size() > 3) {
+            throw new IllegalArgumentException("Compare lookup requires 1 to 3 product SKUs");
+        }
+        return productRepository.findAllBySkuInOrderByIdAsc(requestedSkus);
     }
 
     @GetMapping("/api/products/{sku}")
